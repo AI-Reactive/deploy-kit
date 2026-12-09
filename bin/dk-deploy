@@ -10,7 +10,7 @@ die(){ log "ОШИБКА: $*"; exit 1; }
 [ -f "$CONF" ] || die "нет конфига $CONF"
 # значения по умолчанию
 KEEP_RELEASES=5; HEALTH_PATH=/; HEALTH_SCHEME=https; PHP_LINT=all
-SHARED_DIRS=""; SHARED_FILES=""; HOOK_BUILD=""; HOOK_AFTER_SWITCH=""; EXCLUDE=""
+SHARED_DIRS=""; SHARED_FILES=""; HOOK_BUILD=""; HOOK_PRE_SWITCH=""; HOOK_AFTER_SWITCH=""; EXCLUDE=""
 # shellcheck disable=SC1090
 . "$CONF"
 : "${DOMAIN:?DOMAIN не задан}"; : "${APP_DIR:?APP_DIR не задан}"
@@ -40,6 +40,17 @@ for p in $SHARED_FILES; do
   rm -f "${REL:?}/$p"; mkdir -p "$(dirname "$REL/$p")"; ln -s "$APP_DIR/shared/$p" "$REL/$p"
 done
 echo "$SHA" > "$REL/REVISION"
+# До снятия trap: ошибка хука удаляет новый релиз и не переключает current.
+if [ -n "$HOOK_PRE_SWITCH" ]; then
+  if [ "$DRY_RUN" = 1 ]; then
+    log "DRY_RUN: pre_switch был бы запущен: $HOOK_PRE_SWITCH"
+  else
+    log "pre_switch: $HOOK_PRE_SWITCH"
+    if (cd "$REL" && bash -c "$HOOK_PRE_SWITCH"); then pre_rc=0; else pre_rc=$?; fi
+    log "pre_switch завершён, код $pre_rc"
+    [ "$pre_rc" -eq 0 ] || die "хук pre_switch завершился с кодом $pre_rc"
+  fi
+fi
 trap - EXIT
 if [ "$DRY_RUN" = 1 ]; then rm -rf "$REL"; log "DRY_RUN: релиз собран и проверен, переключение пропущено, папка удалена"; exit 0; fi
 PREV=$(readlink "$APP_DIR/current" 2>/dev/null || true)
